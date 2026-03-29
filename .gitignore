@@ -1,0 +1,15 @@
+# Ignore the Python virtual environment
+aircraft/
+venv/
+env/
+
+# Ignore Python cache files
+__pycache__/
+*.pyc
+*.pyo
+
+# Ignore Mac system files
+.DS_Store
+
+# Optional: Ignore datasets if they are massive
+# dataset/

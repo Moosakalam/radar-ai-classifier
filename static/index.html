@@ -1,0 +1,782 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>RADAR-AI · Aircraft Classification System</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Teko:wght@300;400;500;600&display=swap" rel="stylesheet"/>
+<style>
+  /* ── DESIGN: Military radar terminal — phosphor green on black ── */
+  :root {
+    --green:     #00ff88;
+    --green-dim: #00994d;
+    --green-faint:#003d1f;
+    --amber:     #ffaa00;
+    --red:       #ff3344;
+    --bg:        #020c05;
+    --bg2:       #041209;
+    --bg3:       #071a0d;
+    --border:    #0a3a1a;
+    --text:      #00cc66;
+    --text-dim:  #007733;
+    --mono:      'Share Tech Mono', monospace;
+    --display:   'Teko', sans-serif;
+    --scan-dur:  3s;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--mono);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* scanline overlay */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,255,136,0.015) 2px,
+      rgba(0,255,136,0.015) 4px
+    );
+    pointer-events: none;
+    z-index: 9999;
+  }
+
+  /* ── HEADER ── */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 24px 48px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg2);
+  }
+  .logo {
+    display: flex; align-items: center; gap: 24px;
+  }
+  .logo-icon {
+    width: 60px; height: 60px;
+    border: 2px solid var(--green);
+    border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    animation: pulse-border 2s ease-in-out infinite;
+    position: relative;
+  }
+  .logo-icon::after {
+    content: '';
+    position: absolute;
+    width: 100%; height: 100%;
+    border-radius: 50%;
+    border: 1.5px solid var(--green-dim);
+    animation: radar-expand 2s ease-out infinite;
+  }
+  @keyframes radar-expand {
+    0%   { transform: scale(1); opacity: 0.6; }
+    100% { transform: scale(2.2); opacity: 0; }
+  }
+  @keyframes pulse-border {
+    0%, 100% { box-shadow: 0 0 12px var(--green-dim); }
+    50%       { box-shadow: 0 0 24px var(--green); }
+  }
+  .logo-icon svg { width: 32px; height: 32px; fill: var(--green); }
+  
+  /* MAXIMUM Header Fonts */
+  .logo-text h1 {
+    font-family: var(--display);
+    font-size: 48px;
+    font-weight: 600;
+    color: var(--green);
+    letter-spacing: 5px;
+    line-height: 1;
+    text-shadow: 0 0 16px rgba(0,255,136,0.5);
+  }
+  .logo-text p {
+    font-size: 18px;
+    color: var(--text-dim);
+    letter-spacing: 4px;
+    margin-top: 6px;
+    font-weight: bold;
+  }
+  .status-bar {
+    display: flex; gap: 40px; align-items: center;
+  }
+  .status-item {
+    font-size: 18px;
+    color: var(--text-dim);
+    letter-spacing: 2px;
+    display: flex; align-items: center; gap: 10px;
+    font-weight: bold;
+  }
+  .status-dot {
+    width: 12px; height: 12px;
+    border-radius: 50%;
+    background: var(--green);
+    animation: blink 1.4s ease-in-out infinite;
+  }
+  .status-dot.amber { background: var(--amber); animation-delay: 0.7s; }
+  @keyframes blink {
+    0%, 100% { opacity: 1; }
+    50%       { opacity: 0.2; }
+  }
+
+  /* ── MAIN LAYOUT ── */
+  .main {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0;
+    min-height: calc(100vh - 110px);
+  }
+
+  /* ── LEFT PANEL — RADAR DISPLAY ── */
+  .radar-panel {
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 50px;
+    position: relative;
+    background: var(--bg);
+  }
+  .panel-label {
+    font-size: 18px;
+    font-weight: bold;
+    letter-spacing: 4px;
+    color: var(--text-dim);
+    margin-bottom: 32px;
+    align-self: flex-start;
+  }
+
+  /* Radar scope (Slightly larger to match new text size) */
+  .radar-scope {
+    position: relative;
+    width: 360px; height: 360px;
+  }
+  .radar-scope svg {
+    width: 100%; height: 100%;
+  }
+  .sweep {
+    transform-origin: 180px 180px;
+    animation: sweep var(--scan-dur) linear infinite;
+  }
+  @keyframes sweep {
+    from { transform: rotate(0deg); }
+    to   { transform: rotate(360deg); }
+  }
+  .blip {
+    opacity: 0;
+    transition: opacity 0.3s;
+  }
+  .blip.active { opacity: 1; animation: blip-fade 3s ease-out forwards; }
+  @keyframes blip-fade {
+    0%   { opacity: 1; }
+    60%  { opacity: 0.8; }
+    100% { opacity: 0.15; }
+  }
+
+  /* ── DROP ZONE ── */
+  .drop-zone {
+    width: 100%;
+    max-width: 500px;
+    margin-top: 40px;
+    border: 3px dashed var(--green-dim);
+    border-radius: 8px;
+    padding: 48px 24px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.2s;
+    position: relative;
+    background: var(--bg2);
+  }
+  .drop-zone:hover, .drop-zone.dragover {
+    border-color: var(--green);
+    background: var(--green-faint);
+    box-shadow: 0 0 24px rgba(0,255,136,0.1);
+  }
+  .drop-zone input[type=file] {
+    position: absolute; inset: 0;
+    opacity: 0; cursor: pointer; width: 100%; height: 100%;
+  }
+  .drop-icon {
+    font-size: 56px; margin-bottom: 16px; display: block;
+    color: var(--green-dim);
+  }
+  .drop-zone p {
+    font-size: 20px;
+    color: var(--green);
+    letter-spacing: 1.5px;
+    line-height: 1.8;
+    font-weight: bold;
+  }
+  .drop-zone .hint {
+    font-size: 16px;
+    color: var(--text-dim);
+    margin-top: 12px;
+    letter-spacing: 2px;
+  }
+
+  /* Preview */
+  .preview-wrap {
+    width: 100%; max-width: 500px;
+    margin-top: 30px;
+    display: none;
+  }
+  .preview-wrap.visible { display: block; }
+  .preview-label {
+    font-size: 18px; letter-spacing: 3px;
+    color: var(--text-dim); margin-bottom: 12px;
+    font-weight: bold;
+  }
+  .preview-img-box {
+    border: 2px solid var(--border);
+    border-radius: 6px;
+    overflow: hidden;
+    background: #000;
+    display: flex; align-items: center; justify-content: center;
+    height: 220px;
+  }
+  .preview-img-box img {
+    max-width: 100%; max-height: 100%;
+    object-fit: contain;
+    image-rendering: pixelated;
+    filter: brightness(1.2) contrast(1.2);
+  }
+
+  /* Analyze button */
+  .analyze-btn {
+    width: 100%; max-width: 500px;
+    margin-top: 24px;
+    padding: 20px;
+    background: transparent;
+    border: 2px solid var(--green);
+    color: var(--green);
+    font-family: var(--mono);
+    font-size: 24px;
+    font-weight: bold;
+    letter-spacing: 6px;
+    cursor: pointer;
+    border-radius: 6px;
+    transition: all 0.2s;
+    display: none;
+    text-transform: uppercase;
+  }
+  .analyze-btn.visible { display: block; }
+  .analyze-btn:hover:not(:disabled) {
+    background: var(--green);
+    color: var(--bg);
+    box-shadow: 0 0 32px rgba(0,255,136,0.5);
+  }
+  .analyze-btn:disabled {
+    opacity: 0.5; cursor: not-allowed;
+  }
+
+  /* ── RIGHT PANEL — RESULTS ── */
+  .results-panel {
+    padding: 50px;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Idle & Loading state texts */
+  .idle-state, .loading-state, .error-state {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 24px;
+  }
+  .idle-state { opacity: 0.7; }
+  .idle-state .big-icon {
+    font-size: 96px;
+    font-family: var(--display);
+    color: var(--text-dim);
+  }
+  .idle-state p, .loading-state p, .error-state p {
+    font-size: 20px;
+    letter-spacing: 4px;
+    color: var(--text-dim);
+    text-align: center;
+    line-height: 1.8;
+    font-weight: bold;
+  }
+
+  .loading-state { display: none; }
+  .loading-state.active { display: flex; }
+  .loading-ring {
+    width: 100px; height: 100px;
+    border: 4px solid var(--green-faint);
+    border-top-color: var(--green);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .loading-state p { animation: text-blink 1s ease-in-out infinite; }
+  @keyframes text-blink {
+    0%, 100% { opacity: 1; } 50% { opacity: 0.4; }
+  }
+
+  /* Results state */
+  .results-state {
+    display: none;
+    flex-direction: column;
+    gap: 32px;
+  }
+  .results-state.active { display: flex; }
+
+  /* Top prediction card */
+  .top-result {
+    border: 2px solid var(--green);
+    border-radius: 8px;
+    padding: 40px;
+    background: var(--bg3);
+    box-shadow: 0 0 40px rgba(0,255,136,0.08);
+    animation: result-in 0.4s ease-out;
+  }
+  @keyframes result-in {
+    from { opacity: 0; transform: translateY(15px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+  .result-header {
+    display: flex; justify-content: space-between; align-items: flex-start;
+    margin-bottom: 24px;
+  }
+  .result-icon {
+    font-size: 64px;
+    line-height: 1;
+    filter: drop-shadow(0 0 12px rgba(0,255,136,0.6));
+  }
+  
+  .threat-badge {
+    font-size: 18px;
+    font-weight: bold;
+    letter-spacing: 3px;
+    padding: 8px 18px;
+    border-radius: 6px;
+    text-transform: uppercase;
+  }
+  .threat-0 { background: rgba(0,255,136,0.1); color: var(--green); border: 2px solid var(--green-dim); }
+  .threat-2 { background: rgba(255,170,0,0.1); color: var(--amber); border: 2px solid rgba(255,170,0,0.5); }
+  .threat-3 { background: rgba(255,51,68,0.1);  color: var(--red);   border: 2px solid rgba(255,51,68,0.5); }
+
+  .result-name {
+    font-family: var(--display);
+    font-size: 72px;
+    font-weight: 600;
+    color: var(--green);
+    letter-spacing: 4px;
+    line-height: 1;
+    text-shadow: 0 0 24px rgba(0,255,136,0.5);
+  }
+  .result-subtitle {
+    font-size: 20px;
+    color: var(--text-dim);
+    letter-spacing: 3px;
+    margin-top: 10px;
+    font-weight: bold;
+  }
+  .result-desc {
+    font-size: 20px;
+    color: var(--text);
+    line-height: 1.8;
+    margin-top: 20px;
+    padding-top: 20px;
+    border-top: 2px solid var(--border);
+  }
+
+  /* Confidence meter */
+  .confidence-section { margin-top: 30px; }
+  .conf-label {
+    display: flex; justify-content: space-between;
+    font-size: 18px; letter-spacing: 3px;
+    color: var(--text-dim); margin-bottom: 14px;
+    font-weight: bold;
+  }
+  .conf-value { color: var(--green); font-size: 28px; font-weight: bold; }
+  .conf-bar-bg {
+    height: 14px; background: var(--green-faint);
+    border-radius: 7px; overflow: hidden;
+  }
+  .conf-bar-fill {
+    height: 100%;
+    background: linear-gradient(90deg, var(--green-dim), var(--green));
+    border-radius: 7px;
+    transition: width 1s cubic-bezier(0.4,0,0.2,1);
+    box-shadow: 0 0 12px rgba(0,255,136,0.5);
+    width: 0%;
+  }
+
+  /* All class breakdown */
+  .breakdown-title {
+    font-size: 18px; letter-spacing: 4px;
+    color: var(--text-dim); margin-bottom: 20px;
+    font-weight: bold;
+  }
+  .class-row {
+    display: flex; align-items: center; gap: 18px;
+    margin-bottom: 18px;
+  }
+  .class-row-name {
+    font-size: 18px; letter-spacing: 2px;
+    width: 160px; flex-shrink: 0;
+    color: var(--text-dim);
+    font-weight: bold;
+  }
+  .class-row-name.winner { color: var(--green); }
+  .class-bar-bg {
+    flex: 1; height: 12px;
+    background: var(--green-faint); border-radius: 6px; overflow: hidden;
+  }
+  .class-bar-fill {
+    height: 100%; border-radius: 6px;
+    background: var(--green-dim);
+    transition: width 1s cubic-bezier(0.4,0,0.2,1);
+    width: 0%;
+  }
+  .class-bar-fill.winner { background: var(--green); box-shadow: 0 0 10px rgba(0,255,136,0.6); }
+  .class-pct {
+    font-size: 18px; width: 70px; text-align: right;
+    color: var(--text-dim); flex-shrink: 0;
+    font-weight: bold;
+  }
+  .class-pct.winner { color: var(--green); }
+
+  /* Error state */
+  .error-state {
+    display: none; flex: 1;
+  }
+  .error-state.active { display: flex; }
+  .error-state p {
+    color: var(--red);
+  }
+
+  /* Reset button */
+  .reset-btn {
+    margin-top: 16px;
+    padding: 18px 36px;
+    background: transparent;
+    border: 2px solid var(--text-dim);
+    color: var(--text-dim);
+    font-family: var(--mono);
+    font-size: 18px; letter-spacing: 3px;
+    font-weight: bold;
+    cursor: pointer; border-radius: 6px;
+    transition: all 0.2s;
+  }
+  .reset-btn:hover {
+    border-color: var(--green); color: var(--green);
+    box-shadow: 0 0 16px rgba(0,255,136,0.2);
+  }
+
+  /* Footer ticker */
+  footer {
+    border-top: 1px solid var(--border);
+    padding: 20px 48px;
+    background: var(--bg2);
+    font-size: 16px;
+    color: var(--text-dim);
+    letter-spacing: 3px;
+    font-weight: bold;
+    display: flex; justify-content: space-between;
+    overflow: hidden;
+  }
+  .ticker { animation: ticker 20s linear infinite; white-space: nowrap; }
+  @keyframes ticker {
+    0%   { transform: translateX(100%); }
+    100% { transform: translateX(-100%); }
+  }
+
+  @media (max-width: 1000px) {
+    .main { grid-template-columns: 1fr; }
+    .radar-panel { border-right: none; border-bottom: 1px solid var(--border); }
+    .status-bar { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div class="logo-icon">
+      <svg viewBox="0 0 24 24"><path d="M12 2A10 10 0 1 0 22 12 10 10 0 0 0 12 2ZM12 20A8 8 0 1 1 20 12 8 8 0 0 1 12 20ZM12 6A6 6 0 1 0 18 12 6 6 0 0 0 12 6ZM12 16A4 4 0 1 1 16 12 4 4 0 0 1 12 16ZM13 12A1 1 0 1 1 12 11 1 1 0 0 1 13 12Z"/></svg>
+    </div>
+    <div class="logo-text">
+      <h1>RADAR-AI</h1>
+      <p>AIRCRAFT CLASSIFICATION SYSTEM · V2.0</p>
+    </div>
+  </div>
+  <div class="status-bar">
+    <div class="status-item"><span class="status-dot"></span>MODEL ONLINE</div>
+    <div class="status-item"><span class="status-dot amber"></span>SCANNING</div>
+    <a href="/playback" style="padding: 10px 20px; background: transparent; border: 2px solid #00ff88; color: #00ff88; font-family: 'Share Tech Mono', monospace; font-size: 16px; font-weight: bold; text-decoration: none; border-radius: 4px; transition: 0.3s; margin-left: 20px;">SURVEILLANCE FEED</a>
+    <a href="/intel" style="padding: 10px 20px; background: transparent; border: 2px solid #00ff88; color: #00ff88; font-family: 'Share Tech Mono', monospace; font-size: 16px; font-weight: bold; text-decoration: none; border-radius: 4px; transition: 0.3s; margin-left: 20px;">ACCESS INTEL DATABASE</a>
+  </div>
+</header>
+
+<div class="main">
+
+  <div class="radar-panel">
+    <div class="panel-label">// RADAR SCOPE — TARGET ACQUISITION</div>
+
+    <div class="radar-scope">
+      <svg viewBox="0 0 360 360" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="180" cy="180" r="170" fill="none" stroke="#0a3a1a" stroke-width="1.5"/>
+        <circle cx="180" cy="180" r="125" fill="none" stroke="#0a3a1a" stroke-width="1.5"/>
+        <circle cx="180" cy="180" r="80"  fill="none" stroke="#0a3a1a" stroke-width="1.5"/>
+        <circle cx="180" cy="180" r="35"  fill="none" stroke="#0a3a1a" stroke-width="1.5"/>
+        <line x1="10"  y1="180" x2="350" y2="180" stroke="#0a3a1a" stroke-width="1"/>
+        <line x1="180" y1="10"  x2="180" y2="350" stroke="#0a3a1a" stroke-width="1"/>
+        <line x1="60"  y1="60"  x2="300" y2="300" stroke="#071a0d" stroke-width="1"/>
+        <line x1="300" y1="60"  x2="60"  y2="300" stroke="#071a0d" stroke-width="1"/>
+        <circle cx="180" cy="180" r="172" fill="none" stroke="#00994d" stroke-width="2"/>
+
+        <defs>
+          <radialGradient id="sweepGrad" cx="0%" cy="50%" r="100%">
+            <stop offset="0%"   stop-color="#00ff88" stop-opacity="0.35"/>
+            <stop offset="100%" stop-color="#00ff88" stop-opacity="0"/>
+          </radialGradient>
+          <clipPath id="scopeClip">
+            <circle cx="180" cy="180" r="171"/>
+          </clipPath>
+        </defs>
+
+        <g clip-path="url(#scopeClip)">
+          <g class="sweep">
+            <line x1="180" y1="180" x2="180" y2="10" stroke="#00ff88" stroke-width="2" opacity="0.9"/>
+            <path d="M180 180 L180 10 A170 170 0 0 1 330 230 Z" fill="url(#sweepGrad)"/>
+          </g>
+        </g>
+
+        <circle id="blip1" class="blip" cx="225" cy="120" r="6" fill="#00ff88" filter="url(#glow)"/>
+        <circle id="blip2" class="blip" cx="225" cy="120" r="14" fill="none" stroke="#00ff88" stroke-width="1.5" opacity="0.4"/>
+
+        <defs>
+          <filter id="glow">
+            <feGaussianBlur stdDeviation="4" result="blur"/>
+            <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+          </filter>
+        </defs>
+
+        <path d="M10 35 L10 10 L35 10"   fill="none" stroke="#00994d" stroke-width="2"/>
+        <path d="M325 10 L350 10 L350 35" fill="none" stroke="#00994d" stroke-width="2"/>
+        <path d="M10 325 L10 350 L35 350" fill="none" stroke="#00994d" stroke-width="2"/>
+        <path d="M325 350 L350 350 L350 325" fill="none" stroke="#00994d" stroke-width="2"/>
+
+        <circle cx="180" cy="180" r="4" fill="#00ff88" opacity="0.6"/>
+      </svg>
+    </div>
+
+    <div class="drop-zone" id="dropZone">
+      <input type="file" id="fileInput" accept="image/png,image/jpeg,image/bmp"/>
+      <span class="drop-icon">⊕</span>
+      <p>DROP RADAR IMAGE HERE<br/>or click to select file</p>
+      <p class="hint">PNG · JPG · BMP · 128×128 recommended</p>
+    </div>
+
+    <div class="preview-wrap" id="previewWrap">
+      <p class="preview-label">// LOADED TARGET IMAGE</p>
+      <div class="preview-img-box">
+        <img id="previewImg" src="" alt="Preview"/>
+      </div>
+    </div>
+
+    <button class="analyze-btn" id="analyzeBtn">▶ INITIATE SCAN</button>
+  </div>
+
+  <div class="results-panel">
+    <div class="panel-label">// CLASSIFICATION OUTPUT</div>
+
+    <div class="idle-state" id="idleState">
+      <div class="big-icon">◎</div>
+      <p>AWAITING TARGET IMAGE<br/>UPLOAD A RADAR PNG TO BEGIN</p>
+    </div>
+
+    <div class="loading-state" id="loadingState">
+      <div class="loading-ring"></div>
+      <p>ANALYZING RADAR SIGNATURE...</p>
+    </div>
+
+    <div class="error-state" id="errorState">
+      <p id="errorMsg">CLASSIFICATION FAILED</p>
+      <button class="reset-btn" onclick="reset()">↺ RESET</button>
+    </div>
+
+    <div class="results-state" id="resultsState">
+
+      <div class="top-result">
+        <div class="result-header">
+          <span class="result-icon" id="resIcon">✈</span>
+          <span class="threat-badge" id="threatBadge">—</span>
+        </div>
+        <div class="result-name" id="resName">—</div>
+        <div class="result-subtitle" id="resSubtitle">—</div>
+        <div class="result-desc" id="resDesc">—</div>
+        <div class="confidence-section">
+          <div class="conf-label">
+            <span>CONFIDENCE</span>
+            <span class="conf-value" id="confValue">—</span>
+          </div>
+          <div class="conf-bar-bg">
+            <div class="conf-bar-fill" id="confBar"></div>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div class="breakdown-title">// FULL SPECTRUM ANALYSIS</div>
+        <div id="classBreakdown"></div>
+      </div>
+
+      <button class="reset-btn" onclick="reset()">↺ SCAN NEW TARGET</button>
+    </div>
+  </div>
+</div>
+
+<footer>
+  <span>RADAR-AI · RadarCNN v2 · 97,091 PARAMS · 99.78% TEST ACCURACY</span>
+  <span class="ticker">SYS: NOMINAL · GPU: ACTIVE · MODEL: ONLINE · CLASSES: A320 // SU57 // QUADCOPTER</span>
+</footer>
+
+<script>
+  const dropZone    = document.getElementById('dropZone');
+  const fileInput   = document.getElementById('fileInput');
+  const previewWrap = document.getElementById('previewWrap');
+  const previewImg  = document.getElementById('previewImg');
+  const analyzeBtn  = document.getElementById('analyzeBtn');
+  const idleState   = document.getElementById('idleState');
+  const loadingState= document.getElementById('loadingState');
+  const resultsState= document.getElementById('resultsState');
+  const errorState  = document.getElementById('errorState');
+
+  let selectedFile = null;
+
+  // Drag & drop
+  dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
+  dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+  dropZone.addEventListener('drop', e => {
+    e.preventDefault();
+    dropZone.classList.remove('dragover');
+    const f = e.dataTransfer.files[0];
+    if (f) handleFile(f);
+  });
+  fileInput.addEventListener('change', e => {
+    if (e.target.files[0]) handleFile(e.target.files[0]);
+  });
+
+  function handleFile(file) {
+    selectedFile = file;
+    const url = URL.createObjectURL(file);
+    previewImg.src = url;
+    previewWrap.classList.add('visible');
+    analyzeBtn.classList.add('visible');
+    // Reset results
+    showState('idle');
+    idleState.querySelector('p').innerHTML = 'IMAGE LOADED<br/>CLICK INITIATE SCAN';
+  }
+
+  analyzeBtn.addEventListener('click', classify);
+
+  async function classify() {
+    if (!selectedFile) return;
+    analyzeBtn.disabled = true;
+    showState('loading');
+
+    const form = new FormData();
+    form.append('image', selectedFile);
+
+    try {
+      const res  = await fetch('/classify', { method: 'POST', body: form });
+      const data = await res.json();
+      if (!res.ok || data.error) throw new Error(data.error || 'Server error');
+      showResults(data);
+    } catch (err) {
+      document.getElementById('errorMsg').textContent = 'ERROR: ' + err.message;
+      showState('error');
+    } finally {
+      analyzeBtn.disabled = false;
+    }
+  }
+
+  function showResults(data) {
+    const top = data.results[0];
+
+    document.getElementById('resIcon').textContent    = top.icon;
+    document.getElementById('resName').textContent    = top.label.toUpperCase();
+    document.getElementById('resSubtitle').textContent= top.subtitle;
+    document.getElementById('resDesc').textContent    = top.description;
+    document.getElementById('confValue').textContent  = top.confidence.toFixed(1) + '%';
+
+    // Threat badge
+    const badge = document.getElementById('threatBadge');
+    badge.textContent  = 'THREAT: ' + top.threat;
+    badge.className    = 'threat-badge threat-' + top.threat_level;
+
+    // Animate blip on radar
+    const blip1 = document.getElementById('blip1');
+    const blip2 = document.getElementById('blip2');
+    const bx = 135 + Math.random() * 90;
+    const by = 90  + Math.random() * 90;
+    blip1.setAttribute('cx', bx); blip1.setAttribute('cy', by);
+    blip2.setAttribute('cx', bx); blip2.setAttribute('cy', by);
+    blip1.className = 'blip'; blip2.className = 'blip';
+    void blip1.offsetWidth;
+    blip1.className = 'blip active'; blip2.className = 'blip active';
+
+    showState('results');
+
+    // Animate confidence bar
+    setTimeout(() => {
+      document.getElementById('confBar').style.width = top.confidence + '%';
+    }, 100);
+
+    // Build breakdown
+    const bd = document.getElementById('classBreakdown');
+    bd.innerHTML = '';
+    data.results.forEach(r => {
+      const isWinner = r.class === top.class;
+      bd.innerHTML += `
+        <div class="class-row">
+          <div class="class-row-name ${isWinner ? 'winner' : ''}">${r.label.toUpperCase()}</div>
+          <div class="class-bar-bg">
+            <div class="class-bar-fill ${isWinner ? 'winner' : ''}" id="bar-${r.class}" style="width:0%"></div>
+          </div>
+          <div class="class-pct ${isWinner ? 'winner' : ''}">${r.confidence.toFixed(1)}%</div>
+        </div>`;
+    });
+    setTimeout(() => {
+      data.results.forEach(r => {
+        const el = document.getElementById('bar-' + r.class);
+        if (el) el.style.width = r.confidence + '%';
+      });
+    }, 150);
+  }
+
+  function showState(state) {
+    idleState.style.display     = state === 'idle'    ? 'flex'   : 'none';
+    loadingState.classList.toggle('active', state === 'loading');
+    resultsState.classList.toggle('active', state === 'results');
+    errorState.classList.toggle('active',   state === 'error');
+  }
+
+  function reset() {
+    selectedFile = null;
+    fileInput.value = '';
+    previewWrap.classList.remove('visible');
+    analyzeBtn.classList.remove('visible');
+    idleState.querySelector('p').innerHTML = 'AWAITING TARGET IMAGE<br/>UPLOAD A RADAR PNG TO BEGIN';
+    showState('idle');
+    document.getElementById('confBar').style.width = '0%';
+    document.getElementById('blip1').className = 'blip';
+    document.getElementById('blip2').className = 'blip';
+  }
+</script>
+</body>
+</html>
